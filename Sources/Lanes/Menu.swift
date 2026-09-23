@@ -22,6 +22,8 @@ enum MainMenu {
         let fileItem = NSMenuItem()
         let file = NSMenu(title: "File")
         add(to: file, "New Lane", #selector(AppDelegate.menuNew), target, "n")
+        add(to: file, "Insert Today's Date", #selector(AppDelegate.menuInsertDate), target, "d")
+        add(to: file, "Export Day as PDF…", #selector(AppDelegate.menuExportDay), target, "e")
         file.addItem(.separator())
         // Rebuilt each time it opens, from whatever is in _vault/ right then.
         let restoreItem = NSMenuItem(title: "Restore from Vault", action: nil, keyEquivalent: "")
