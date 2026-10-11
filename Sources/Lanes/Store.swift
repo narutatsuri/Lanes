@@ -51,6 +51,9 @@ final class LaneStore {
         /// Present exactly when the lane is a folder.
         var threads: [Entry]?
         var belowRendered: Bool?
+        /// Absent means the default.
+        var aboveHeight: Double? = nil
+        var belowHeight: Double? = nil
     }
     private struct Index: Codable { var lanes: [Entry] }
 
@@ -94,9 +97,12 @@ final class LaneStore {
             guard !seen.contains(entry.file) else { continue }
             if let threadEntries = entry.threads, let folder = folders[entry.file] {
                 seen.insert(entry.file)
-                out.append(Self.folderLane(id: entry.id, folder: folder, index: threadEntries,
+                var lane = Self.folderLane(id: entry.id, folder: folder, index: threadEntries,
                                            rendered: entry.rendered,
-                                           belowRendered: entry.belowRendered ?? false))
+                                           belowRendered: entry.belowRendered ?? false)
+                if let h = entry.aboveHeight { lane.aboveHeight = Lane.clampAreaHeight(CGFloat(h)) }
+                if let h = entry.belowHeight { lane.belowHeight = Lane.clampAreaHeight(CGFloat(h)) }
+                out.append(lane)
             } else if entry.threads == nil, let url = files[entry.file] {
                 seen.insert(entry.file)
                 guard let text = Self.read(url) else {
@@ -211,7 +217,9 @@ final class LaneStore {
             lane.isSplit
                 ? Entry(id: lane.id, file: lane.title, rendered: lane.rendered, width: nil,
                         threads: lane.threads.map(entry),
-                        belowRendered: lane.belowRendered ? true : nil)
+                        belowRendered: lane.belowRendered ? true : nil,
+                        aboveHeight: lane.aboveHeight == Lane.defaultAboveHeight ? nil : Double(lane.aboveHeight),
+                        belowHeight: lane.belowHeight == Lane.defaultBelowHeight ? nil : Double(lane.belowHeight))
                 : Entry(id: lane.id, file: lane.title + ".md", rendered: lane.rendered,
                         width: lane.width == Lane.defaultWidth ? nil : Double(lane.width),
                         threads: nil, belowRendered: nil)
@@ -323,6 +331,16 @@ final class LaneStore {
         guard let i = index(of: id) else { return }
         lanes[i].rendered = rendered
         writeIndex()
+    }
+
+    /// Where the threads start and end, set by dragging the lines around
+    /// them. Committed once, when the drag ends.
+    func setAreaHeights(_ id: String, above: CGFloat? = nil, below: CGFloat? = nil) {
+        guard let i = index(of: id), lanes[i].isSplit else { return }
+        if let above { lanes[i].aboveHeight = Lane.clampAreaHeight(above) }
+        if let below { lanes[i].belowHeight = Lane.clampAreaHeight(below) }
+        writeIndex()
+        post()
     }
 
     func setBelowRendered(_ id: String, _ rendered: Bool) {

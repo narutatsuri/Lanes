@@ -134,7 +134,8 @@ enum WindowCheck {
         // window and fell on the threshold.
         let scrollViews = editors.compactMap { $0.enclosingScrollView }
         func isPane(_ s: NSScrollView) -> Bool {
-            abs(s.frame.height - Lane.aboveHeight) <= 2 || abs(s.frame.height - Lane.belowHeight) <= 2
+            lanes.contains { $0.isSplit && (abs(s.frame.height - $0.aboveHeight) <= 2
+                                             || abs(s.frame.height - $0.belowHeight) <= 2) }
         }
         let panes = scrollViews.filter(isPane)
         let columnViews = scrollViews.filter { !isPane($0) }
@@ -143,7 +144,7 @@ enum WindowCheck {
               "\(columnViews.count) column editors, \(columns.count) columns")
         check("two note areas per split project, above and below the threads",
               panes.count == splitLanes.count * 2,
-              "\(panes.count) note areas for \(splitLanes.count) split projects, "
+              "\(panes.count) note areas (stored \(splitLanes.map { "\(Int($0.aboveHeight))/\(Int($0.belowHeight))" })) for \(splitLanes.count) split projects, "
             + "heights \(panes.map { Int($0.frame.height) })")
         // Columns in left-to-right order, each as wide as its lane or thread
         // says — this is what proves a dragged width is honoured, not just
@@ -160,7 +161,9 @@ enum WindowCheck {
         // yields exactly the note areas above and below it, plus chrome.
         let kinds: [Bool] = lanes.flatMap { $0.isSplit ? $0.threads.map { _ in true } : [false] }
         let full = content.bounds.height
-        let threadRoom = full - Lane.aboveHeight - Lane.belowHeight
+        let split = lanes.first(where: \.isSplit)
+        let threadRoom = full - (split?.aboveHeight ?? Lane.defaultAboveHeight)
+                              - (split?.belowHeight ?? Lane.defaultBelowHeight)
         check("lanes stand nearly the full height; threads yield the note areas' height",
               ordered.count == kinds.count && zip(ordered, kinds).allSatisfy { view, isThread in
                   let h = view.frame.height

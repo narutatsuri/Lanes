@@ -342,6 +342,57 @@ enum SelfTest {
               "the web view can only read the bundle, so the bytes travel in the markdown")
         try? fm.removeItem(at: source)
 
+        // --- a day's report, gathered across the board
+        let diary = """
+        #### 09/23/2026
+        * ran the sweep
+
+        ### findings
+        still $\\alpha$-dependent
+        #### 09/22/2026
+        * set up the sweep
+        """
+        check("a day's section runs from its heading to the next date heading",
+              DayReport.section(for: "09/23/2026", in: diary)
+                  == "* ran the sweep\n\n### findings\nstill $\\alpha$-dependent",
+              "other headings inside a day are kept — only dates delimit days")
+        check("the last day runs to the end", DayReport.section(for: "09/22/2026", in: diary) == "* set up the sweep")
+        check("a day with no entry is nil, not empty", DayReport.section(for: "01/01/2020", in: diary) == nil)
+        check("the dates in a note are listed newest first as typed",
+              DayReport.dates(in: diary) == ["09/23/2026", "09/22/2026"])
+        check("the heading and the date parse both ways",
+              DayReport.parse("09/23/2026").map(DayReport.label) == "09/23/2026"
+              && DayReport.parse("2026-09-23").map(DayReport.label) == "09/23/2026"
+              && DayReport.parse("today") != nil && DayReport.parse("yesterday-ish") == nil
+              && DayReport.heading(for: DayReport.parse("2026-09-23")!) == "#### 09/23/2026")
+        var l1 = Lane(id: "1", title: "Sweep"); l1.text = diary
+        var l2 = Lane(id: "2", title: "Quiet"); l2.text = "#### 09/01/2026\nnothing today"
+        var l3 = Lane(id: "3", title: "Thesis"); l3.isSplit = true
+        l3.text = "#### 09/23/2026\noverview line"
+        l3.belowText = "#### 09/23/2026\nso far so good"
+        l3.threads = [Thread(id: "t", title: "Runs", text: "#### 09/23/2026\n* run 4")]
+        let report = DayReport.markdown(for: "09/23/2026", lanes: [l1, l2, l3]) ?? ""
+        check("the report opens with the date and skips lanes with nothing that day",
+              report.hasPrefix("# 09/23/2026\n") && report.contains("## Sweep") && !report.contains("## Quiet"))
+        check("a split project contributes its areas and its threads, in order",
+              report.range(of: "## Thesis\n\noverview line\n\n### Runs\n\n* run 4\n\nso far so good") != nil,
+              "got \(report)")
+        check("a day nobody wrote on is nil, so the export can say so",
+              DayReport.markdown(for: "01/01/2020", lanes: [l1, l2, l3]) == nil)
+
+        // --- where the threads start and end can be dragged
+        let tall = store.add(title: "Tall")
+        store.addThread(to: tall.id, title: "T")
+        check("a split project's areas start at the defaults",
+              store.lane(tall.id)?.aboveHeight == Lane.defaultAboveHeight
+              && store.lane(tall.id)?.belowHeight == Lane.defaultBelowHeight)
+        store.setAreaHeights(tall.id, above: 320)
+        store.setAreaHeights(tall.id, below: 5)
+        store.reload()
+        check("dragged area heights are clamped and survive a relaunch",
+              store.lane(tall.id)?.aboveHeight == 320 && store.lane(tall.id)?.belowHeight == 36,
+              "got \(store.lane(tall.id).map { "\($0.aboveHeight)/\($0.belowHeight)" } ?? "nil")")
+
         // --- the editor is Jot's
         check("Jot's markdown parser is compiled in",
               !Highlighter.styles(in: "**bold**, ==mark== and $x_i$").isEmpty,

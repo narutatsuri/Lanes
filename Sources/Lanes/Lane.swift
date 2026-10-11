@@ -37,10 +37,17 @@ struct Lane: Identifiable, Equatable {
     var belowText: String = ""
     var belowRendered: Bool = false
 
-    /// Height of the project's own note areas above and below the threads.
-    /// Fixed, so the thread row keeps a predictable share of the column.
-    static let aboveHeight: CGFloat = 150
-    static let belowHeight: CGFloat = 130
+    /// Default heights of the project's own note areas above and below the threads.
+    static let defaultAboveHeight: CGFloat = 150
+    static let defaultBelowHeight: CGFloat = 130
+    /// Short enough to tuck away, tall enough to write a page in.
+    static func clampAreaHeight(_ height: CGFloat) -> CGFloat { min(700, max(36, height)) }
+
+    /// Split only: how tall the project's own areas are. Dragging the line
+    /// under the top area (or over the bottom one) moves where the threads
+    /// start and end.
+    var aboveHeight: CGFloat = Lane.defaultAboveHeight
+    var belowHeight: CGFloat = Lane.defaultBelowHeight
 
     static let defaultWidth: CGFloat = 380
     /// Narrow enough to be a sliver you can still read a title in, wide

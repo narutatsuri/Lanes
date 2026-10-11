@@ -129,6 +129,9 @@ struct ProjectColumn: View {
     @State private var title: String
     @State private var confirmingDelete = false
     @FocusState private var editingTitle: Bool
+    /// The area heights while a line is being dragged.
+    @State private var liveAbove: CGFloat?
+    @State private var liveBelow: CGFloat?
 
     init(lane: Lane, appearance: Theme.Appearance, width: @escaping (String) -> CGFloat?,
          onDrag: @escaping (String, CGFloat, CGFloat) -> Void, onDragEnd: @escaping (String) -> Void) {
@@ -152,8 +155,15 @@ struct ProjectColumn: View {
                      appearance: appearance,
                      onText: { LaneStore.shared.update(lane.id, text: $0) },
                      onRendered: { LaneStore.shared.setRendered(lane.id, $0) })
-                .frame(height: Lane.aboveHeight)
-            Divider()
+                .frame(height: liveAbove ?? lane.aboveHeight)
+            // Drag this line to move where the threads start.
+            ResizeHandle(axis: .vertical,
+                         onDrag: { delta in liveAbove = Lane.clampAreaHeight(lane.aboveHeight + delta) },
+                         onEnd: {
+                             if let h = liveAbove { LaneStore.shared.setAreaHeights(lane.id, above: h) }
+                             liveAbove = nil
+                         },
+                         onReset: { LaneStore.shared.setAreaHeights(lane.id, above: Lane.defaultAboveHeight) })
             HStack(alignment: .top, spacing: 0) {
                 if lane.threads.isEmpty {
                     Button { LaneStore.shared.addThread(to: lane.id) } label: {
@@ -194,13 +204,20 @@ struct ProjectColumn: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            Divider()
+            // And this one to move where they end.
+            ResizeHandle(axis: .vertical,
+                         onDrag: { delta in liveBelow = Lane.clampAreaHeight(lane.belowHeight - delta) },
+                         onEnd: {
+                             if let h = liveBelow { LaneStore.shared.setAreaHeights(lane.id, below: h) }
+                             liveBelow = nil
+                         },
+                         onReset: { LaneStore.shared.setAreaHeights(lane.id, below: Lane.defaultBelowHeight) })
             // And below them — the place for what the threads add up to.
             NotePane(id: lane.id + ":below", initialText: lane.belowText,
                      initialRendered: lane.belowRendered, appearance: appearance,
                      onText: { LaneStore.shared.updateBelow(lane.id, text: $0) },
                      onRendered: { LaneStore.shared.setBelowRendered(lane.id, $0) })
-                .frame(height: Lane.belowHeight)
+                .frame(height: liveBelow ?? lane.belowHeight)
         }
         // With no threads the row is a placeholder, so the project keeps a
         // column's worth of width for its own writing.
@@ -289,29 +306,35 @@ struct ProjectColumn: View {
 /// continuous. `zIndex` keeps the grab zone above the neighbouring columns
 /// it overlaps.
 struct ResizeHandle: View {
+    /// `.horizontal` is the line between columns (drag sideways);
+    /// `.vertical` is the line above or below a project's threads (drag up
+    /// and down).
+    var axis: Axis = .horizontal
     let onDrag: (CGFloat) -> Void
     let onEnd: () -> Void
     let onReset: () -> Void
 
     var body: some View {
+        let sideways = axis == .horizontal
         Rectangle()
             .fill(Color(nsColor: Theme.dimmedInk(0.18)))
-            .frame(width: 1)
-            .frame(maxHeight: .infinity)
+            .frame(width: sideways ? 1 : nil, height: sideways ? nil : 1)
+            .frame(maxWidth: sideways ? nil : .infinity, maxHeight: sideways ? .infinity : nil)
             .overlay {
                 Color.clear
-                    .frame(width: 9)
+                    .frame(width: sideways ? 9 : nil, height: sideways ? nil : 9)
                     .contentShape(Rectangle())
                     .onHover { inside in
-                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                        if inside { (sideways ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push() }
+                        else { NSCursor.pop() }
                     }
                     // Measured in the window's space, not the handle's own:
-                    // the handle moves with the column it resizes, so in its
-                    // own space every tick shifted the ruler under the finger
-                    // — the jiggle a drag used to have.
+                    // the handle moves with what it resizes, so in its own
+                    // space every tick shifted the ruler under the finger —
+                    // the jiggle a drag used to have.
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                            .onChanged { g in onDrag(g.translation.width) }
+                            .onChanged { g in onDrag(sideways ? g.translation.width : g.translation.height) }
                             .onEnded { _ in onEnd() })
                     .onTapGesture(count: 2) { onReset() }
                     .help("Drag to resize · double-click to reset")

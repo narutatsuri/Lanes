@@ -31,7 +31,10 @@ underscored so they are never mistaken for threads and visible so they
 export with the folder. Each thread is `<Thread>.md` inside — a full note
 column with its own title, render toggle and draggable width; the project's
 areas above and below have render toggles of their own, tucked into the
-corner. Threads can be reordered, renamed (the file moves), and deleted to
+corner. Drag the line under the top area to move where the threads start,
+and the line over the bottom area to move where they end (double-click
+either to reset); the heights are remembered per project. Threads can be
+reordered, renamed (the file moves), and deleted to
 `.trash`. Delete the last thread and, if nothing is written below, the
 project folds back into a single file on its own; if something is, it keeps
 its folder and ⋯ offers **Merge Back Into One Lane**, which joins above and
@@ -52,6 +55,22 @@ at the right, under a title not already in use; **Open Vault Folder** opens
 it. Vaulting a project's last thread folds the project back into one file
 the way deleting it would.
 
+## Days, and a day's report
+
+A day's entry starts with `#### MM/DD/YYYY` at the top of the column —
+**File → Insert Today's Date** (⌘D) puts today's heading at the top of the
+column you are typing in (or just moves the caret under it if it is already
+there). **File → Export Day as PDF…** (⌘E) asks for a date, then gathers
+everything written under that day's heading across every lane — threads and
+a project's own areas included, in board order, up to the next date heading
+(other headings inside a day are kept) — and prints it through the same
+marked + KaTeX page the rendered view uses, so maths and pictures come out
+as they look, on US Letter pages — pictures at half the column, since on
+paper they are illustrations. Lanes with nothing that day are left out;
+a day nobody wrote on says so instead of producing an empty file.
+Headless: `LANES_EXPORT_DAY=2026-09-23 LANES_EXPORT_OUT=~/day.pdf
+/Applications/Lanes.app/Contents/MacOS/Lanes`.
+
 ## Pictures
 
 Drop an image file onto a lane or thread. It is copied into `_assets/`
@@ -64,6 +83,13 @@ never scaled up, and re-fitted when the column is dragged; the rendered view
 shows it too. Inside the app a link is resolved by its file name against
 `_assets/`, so a lane that later splits into a project folder keeps its
 pictures. Delete the text and the file stays in `_assets/`.
+
+A drop lands on a line of its own, indented like the line it lands in — one
+tab further inside a bullet — with the rest of that line moved under it at
+the same indent. That is not fussiness: to markdown a column-0 line *ends* a
+list, and a tab-indented bullet after it is a code block. Pictures already
+sitting at column 0 in older notes are repaired on the way to the renderer
+(the file is untouched), so they render inside their bullet too.
 
 ## Writing
 
@@ -80,7 +106,7 @@ Jot's `Resources/web` for that.
     ⌘⇧H             highlight
     ⌘E              inline code
     ⌘⇧X             strikethrough
-    ⌘⇧M             maths
+    ⌘⇧M             maths (on an equation: edit it — or double-click it)
     ⌘⇧D             dark mode
     #s + space      set a heading's level · ⌫ at its start un-titles
 
