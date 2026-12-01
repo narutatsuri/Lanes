@@ -762,7 +762,15 @@ final class LaneStore {
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        while title.hasPrefix(".") { title.removeFirst() }
+        // Dot and underscore names are the store's own (.trash, _vault,
+        // _assets, a project's _above.md / _below.md) and are skipped when the
+        // folder is read back — so a lane renamed "_ideas" vanished from the
+        // board and the index, and a thread renamed "_below" shared a file
+        // with the project's below-area. Neither may start a title.
+        while let first = title.first, first == "." || first == "_" {
+            title.removeFirst()
+            title = title.trimmingCharacters(in: .whitespaces)
+        }
         if title.count > 80 { title = String(title.prefix(80)) }
         return title.isEmpty ? "Untitled" : title
     }

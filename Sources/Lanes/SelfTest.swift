@@ -156,6 +156,18 @@ enum SelfTest {
         check("an empty title falls back rather than vanishing",
               LaneStore.sanitise("   ") == "Untitled" && LaneStore.sanitise(".hidden") == "hidden")
 
+        // --- a title may not start with the store's own prefixes
+        let under = store.add(title: "_ideas")
+        check("a new lane cannot start with an underscore", under.title == "ideas", "got \(under.title)")
+        let underRenamed = store.rename(under.id, to: "_scratch")
+        store.reload()
+        check("renaming a lane to an underscored name does not make it vanish",
+              underRenamed == "scratch" && store.lanes.contains { $0.id == under.id && $0.title == "scratch" },
+              "got \(underRenamed ?? "nil")")
+        check("underscores inside a title are fine", LaneStore.sanitise("my_lane") == "my_lane"
+              && LaneStore.sanitise("_.__x") == "x")
+        store.delete(under.id)
+
         // --- order and view mode come back
         store.setRendered(b.id, true)
         store.move(c.id, by: -1)
@@ -260,6 +272,15 @@ enum SelfTest {
               && back?.belowRendered == true)
         check("underscored files are never threads",
               back?.threads.contains { $0.title.hasPrefix("_") } == false)
+        if let t = back?.threads.first {
+            let got = store.renameThread(proj.id, t.id, to: "_below")
+            let belowNow = (try? String(contentsOf: folder.appendingPathComponent("_below.md"), encoding: .utf8)) ?? ""
+            check("a thread cannot be renamed onto the project's _below.md",
+                  got == "below" && belowNow == "so far: nothing works\n"
+                  && store.lane(proj.id)?.threads.contains { $0.id == t.id } == true,
+                  "got \(got ?? "nil"), _below.md holds \(belowNow.debugDescription)")
+            store.renameThread(proj.id, t.id, to: t.title)
+        }
         store.rename(proj.id, to: "Dissertation")
         check("renaming a split project renames its folder",
               fm.fileExists(atPath: LaneStore.root.appendingPathComponent("Dissertation/_above.md").path)
