@@ -421,6 +421,37 @@ enum SelfTest {
               "the web view can only read the bundle, so the bytes travel in the markdown")
         try? fm.removeItem(at: source)
 
+        // --- splitting and merging keep relative picture links working
+        //
+        // Splitting moves Title.md to Title/_above.md and merging moves it
+        // back; the links inside were written relative to the old place, so
+        // any other markdown viewer lost the pictures.
+        let pics = store.add(title: "Pics")
+        let picText = "see ![a](_assets/a.png) and [doc](notes/x.md)\n"
+            + "![w](https://example.com/y.png) `![c](_assets/c.png)` [top](#top)"
+        store.update(pics.id, text: picText)
+        let picThread = store.addThread(to: pics.id)
+        let aboveNow = (try? String(contentsOf: LaneStore.root.appendingPathComponent("Pics/_above.md"),
+                                    encoding: .utf8)) ?? ""
+        check("splitting a lane points its relative links one folder up",
+              aboveNow == "see ![a](../_assets/a.png) and [doc](../notes/x.md)\n"
+                + "![w](https://example.com/y.png) `![c](_assets/c.png)` [top](#top)\n",
+              "got \(aboveNow.debugDescription)")
+        check("and the board holds the same text", store.lane(pics.id)?.text == String(aboveNow.dropLast()))
+        // A picture dropped while split is written one folder down.
+        store.update(pics.id, text: (store.lane(pics.id)?.text ?? "") + "\n![m](../_assets/m.png)")
+        if let t = picThread { store.deleteThread(pics.id, t.id) }
+        store.updateBelow(pics.id, text: "")
+        let foldedPics = store.lane(pics.id)
+        if foldedPics?.isSplit == true { store.unsplit(pics.id) }
+        let mergedNow = (try? String(contentsOfFile: file("Pics"), encoding: .utf8)) ?? ""
+        check("merging back points them at _assets/ again",
+              mergedNow == picText + "\n![m](_assets/m.png)\n", "got \(mergedNow.debugDescription)")
+        check("rebasing a below-area link works the same way",
+              LaneStore.rebaseLinks("![b](../_assets/b.png)", from: LaneStore.root.appendingPathComponent("Pics"),
+                                    to: LaneStore.root) == "![b](_assets/b.png)")
+        store.delete(pics.id)
+
         // --- a day's report, gathered across the board
         let diary = """
         #### 09/23/2026

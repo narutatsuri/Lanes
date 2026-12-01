@@ -546,6 +546,16 @@ final class LaneStore {
                 if fm.fileExists(atPath: single.path) {
                     try fm.moveItem(at: single, to: above)
                     Self.rekey(from: single, to: above)
+                    // One folder deeper now: `_assets/x.png` has to become
+                    // `../_assets/x.png` for any other viewer to find it.
+                    let rebased = Self.rebaseLinks(lanes[i].text, from: Self.root, to: folder)
+                    if rebased != lanes[i].text {
+                        lanes[i].text = rebased
+                        if let theirs = write(rebased, to: above, snapshotKey: laneID + ":above",
+                                              snapshotName: "\(lanes[i].title) — above") {
+                            lanes[i].text = theirs
+                        }
+                    }
                 } else {
                     try Self.createEmpty(above)
                 }
@@ -643,8 +653,11 @@ final class LaneStore {
         guard let i = index(of: laneID), lanes[i].isSplit, lanes[i].threads.isEmpty else { return false }
         let fm = FileManager.default
         let folder = url(for: lanes[i])
-        let below = lanes[i].belowText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let merged = below.isEmpty ? lanes[i].text : lanes[i].text + "\n\n" + below
+        // Back up a folder: `../_assets/x.png` becomes `_assets/x.png` again.
+        let above = Self.rebaseLinks(lanes[i].text, from: folder, to: Self.root)
+        let below = Self.rebaseLinks(lanes[i].belowText, from: folder, to: Self.root)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let merged = below.isEmpty ? above : above + "\n\n" + below
         var single = lanes[i]
         single.isSplit = false
         let to = url(for: single)
@@ -664,6 +677,40 @@ final class LaneStore {
         post()
         return true
     }
+
+    // MARK: - Relative links
+
+    /// Rewrites every relative link and image path in `markdown`, written
+    /// for a file in `from`, so it points at the same file from `to`. Links
+    /// with a scheme, absolute paths and in-page anchors are left alone, as
+    /// is anything inside a code span or fence.
+    static func rebaseLinks(_ markdown: String, from: URL, to: URL) -> String {
+        let ns = markdown as NSString
+        let code = (try? NSRegularExpression(pattern: "```[\\s\\S]*?```|`[^`\\n]+`"))?
+            .matches(in: markdown, range: NSRange(location: 0, length: ns.length)).map(\.range) ?? []
+        let out = NSMutableString(string: markdown)
+        let matches = linkPattern.matches(in: markdown, range: NSRange(location: 0, length: ns.length))
+        for m in matches.reversed() {
+            let r = m.range(at: 2)
+            guard !code.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) else { continue }
+            let path = ns.substring(with: r)
+            guard !path.hasPrefix("/"), !path.hasPrefix("#"), !path.hasPrefix("~"),
+                  path.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) == nil
+            else { continue }
+            let target = from.appendingPathComponent(path).standardizedFileURL.pathComponents
+            let base = to.standardizedFileURL.pathComponents
+            var common = 0
+            while common < min(target.count - 1, base.count), target[common] == base[common] { common += 1 }
+            let rebased = (Array(repeating: "..", count: base.count - common)
+                           + target[common...]).joined(separator: "/")
+            if rebased != path { out.replaceCharacters(in: r, with: rebased) }
+        }
+        return out as String
+    }
+
+    /// `[text](path)` and `![alt](path)`; group 2 is the path.
+    private static let linkPattern = try! NSRegularExpression(
+        pattern: #"(!?\[[^\]\n]*\]\()([^)\s]+)(\))"#)
 
     // MARK: - The vault
 
