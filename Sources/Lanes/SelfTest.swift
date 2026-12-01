@@ -53,6 +53,27 @@ enum SelfTest {
                   .hasSuffix("typed later\n"),
               "no debounce window — a crash mid-sentence must cost nothing")
 
+        // --- reading is not rewriting
+        //
+        // read() trimmed leading and trailing blank lines, and the next save
+        // wrote the trimmed text back: files changed without an edit.
+        let padded = "\n\n#### 09/30/2026\n\nbody\n\n"
+        try? padded.write(toFile: file("Padded"), atomically: true, encoding: .utf8)
+        store.reload()
+        let paddedLane = store.lanes.first { $0.title == "Padded" }
+        check("a file is read with its leading and trailing blank lines",
+              paddedLane?.text == "\n\n#### 09/30/2026\n\nbody\n",
+              "got \(paddedLane?.text.debugDescription ?? "nil")")
+        store.flushAll()
+        check("closing the window leaves an unedited file byte-identical",
+              (try? String(contentsOfFile: file("Padded"), encoding: .utf8)) == padded)
+        if let p = paddedLane { store.update(p.id, text: p.text + "more") }
+        check("an edit changes only what was typed",
+              (try? String(contentsOfFile: file("Padded"), encoding: .utf8))
+                == "\n\n#### 09/30/2026\n\nbody\nmore\n")
+        if let p = paddedLane { store.delete(p.id) }
+        try? fm.removeItem(atPath: file("Padded"))
+
         // --- never overwrite what could not be read
         let opaque = LaneStore.root.appendingPathComponent("Binary.md")
         try? Data([0xFF, 0xFE, 0x00, 0xC3, 0x28]).write(to: opaque)

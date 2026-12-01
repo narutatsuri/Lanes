@@ -182,10 +182,24 @@ final class LaneStore {
     /// nil when the file cannot be read as text. Nil, not "" — an unreadable
     /// file shown as an empty lane would be overwritten with emptiness on the
     /// first keystroke, which is how another app here once lost a note.
+    ///
+    /// Exactly the file, less the one newline `write` puts at the end. This
+    /// used to trim every leading and trailing blank line, and saving wrote
+    /// the trimmed text back — so a file changed without anyone editing it.
     private static func read(_ url: URL) -> String? {
-        (try? String(contentsOf: url, encoding: .utf8))?
-            .trimmingCharacters(in: .newlines)
+        (try? String(contentsOf: url, encoding: .utf8)).map(text(fromFile:))
     }
+
+    /// A file's contents as the editor's text: the final line ending dropped.
+    static func text(fromFile raw: String) -> String {
+        if raw.hasSuffix("\r\n") { return String(raw.dropLast(2)) }
+        if raw.hasSuffix("\n") { return String(raw.dropLast()) }
+        return raw
+    }
+
+    /// The editor's text as a file: always one final newline, so that
+    /// `text(fromFile:)` gives back exactly what was written.
+    static func fileBody(_ text: String) -> String { text + "\n" }
 
     // MARK: - Paths
 
@@ -293,8 +307,7 @@ final class LaneStore {
 
     private func write(_ text: String, to target: URL, snapshotKey: String, snapshotName: String) {
         snapshotIfDue(previousAt: target, replacing: text, key: snapshotKey, name: snapshotName)
-        let body = text.hasSuffix("\n") ? text : text + "\n"
-        try? body.write(to: target, atomically: true, encoding: .utf8)
+        try? Self.fileBody(text).write(to: target, atomically: true, encoding: .utf8)
     }
 
     /// Copies what is on disk into `.history/<name>-<timestamp>.md` before it
@@ -305,7 +318,7 @@ final class LaneStore {
         if let last = lastSnapshot[key], now.timeIntervalSince(last) < Self.historyInterval { return }
         guard let previous = try? String(contentsOf: target, encoding: .utf8),
               !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              previous.trimmingCharacters(in: .newlines) != text else { return }
+              Self.text(fromFile: previous) != text else { return }
         try? FileManager.default.createDirectory(at: Self.history, withIntermediateDirectories: true)
         let stamp = Int(now.timeIntervalSince1970)
         try? previous.write(to: Self.history.appendingPathComponent("\(name)-\(stamp).md"),
@@ -524,8 +537,7 @@ final class LaneStore {
         single.isSplit = false
         let to = url(for: single)
         do {
-            try (merged.hasSuffix("\n") ? merged : merged + "\n")
-                .write(to: to, atomically: true, encoding: .utf8)
+            try Self.fileBody(merged).write(to: to, atomically: true, encoding: .utf8)
             try? fm.removeItem(at: folder.appendingPathComponent(Self.aboveFile))
             try? fm.removeItem(at: folder.appendingPathComponent(Self.belowFile))
             let leftovers = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
