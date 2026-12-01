@@ -60,7 +60,7 @@ the way deleting it would.
 A day's entry starts with `#### MM/DD/YYYY` at the top of the column —
 **File → Insert Today's Date** (⌘D) puts today's heading at the top of the
 column you are typing in (or just moves the caret under it if it is already
-there). **File → Export Day as PDF…** (⌘E) asks for a date, then gathers
+there). **File → Export Day as PDF…** (⌘⇧E) asks for a date, then gathers
 everything written under that day's heading across every lane — threads and
 a project's own areas included, in board order, up to the next date heading
 (other headings inside a day are kept) — and prints it through the same
@@ -107,6 +107,7 @@ with marked + KaTeX).
     ⌘B / ⌘I         bold, italic
     ⌘⇧H             highlight
     ⌘E              inline code
+    ⌘⇧E             export a day as PDF
     ⌘⇧X             strikethrough
     ⌘⇧M             maths (on an equation: edit it — or double-click it)
     ⌘⇧D             dark mode

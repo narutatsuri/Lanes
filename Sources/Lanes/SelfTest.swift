@@ -503,6 +503,28 @@ enum SelfTest {
               store.lane(tall.id)?.aboveHeight == 320 && store.lane(tall.id)?.belowHeight == 36,
               "got \(store.lane(tall.id).map { "\($0.aboveHeight)/\($0.belowHeight)" } ?? "nil")")
 
+        // --- every shortcut does one thing
+        //
+        // ⌘E was both File → Export Day as PDF and Format → Code; the File
+        // menu won, so inline code never fired.
+        var shortcuts: [String: [String]] = [:]
+        func collect(_ menu: NSMenu) {
+            for item in menu.items {
+                if let sub = item.submenu { collect(sub) }
+                guard !item.keyEquivalent.isEmpty else { continue }
+                var mask = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
+                if item.keyEquivalent != item.keyEquivalent.lowercased() { mask.insert(.shift) }
+                shortcuts["\(mask.rawValue)-\(item.keyEquivalent.lowercased())", default: []].append(item.title)
+            }
+        }
+        collect(MainMenu.build(target: NSObject()))
+        let clashes = shortcuts.values.filter { $0.count > 1 }
+        check("no two menu items share a shortcut", clashes.isEmpty, "clashes: \(clashes)")
+        check("⌘E is Format → Code, as in Jot",
+              shortcuts["\(NSEvent.ModifierFlags.command.rawValue)-e"] == ["Code"])
+        check("and Export Day as PDF is ⌘⇧E",
+              shortcuts["\(NSEvent.ModifierFlags([.command, .shift]).rawValue)-e"] == ["Export Day as PDF…"])
+
         // --- the editor is Jot's
         check("Jot's markdown parser is compiled in",
               !Highlighter.styles(in: "**bold**, ==mark== and $x_i$").isEmpty,

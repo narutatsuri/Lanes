@@ -5,6 +5,12 @@ import AppKit
 /// responder chain, the same selectors the shared editor implements.
 enum MainMenu {
     static func install(target: AnyObject) {
+        NSApp.mainMenu = build(target: target)
+    }
+
+    /// The whole menu, built without installing it, so the selftest can
+    /// check it for clashing shortcuts.
+    static func build(target: AnyObject) -> NSMenu {
         let menu = NSMenu()
 
         let appItem = NSMenuItem()
@@ -23,7 +29,10 @@ enum MainMenu {
         let file = NSMenu(title: "File")
         add(to: file, "New Lane", #selector(AppDelegate.menuNew), target, "n")
         add(to: file, "Insert Today's Date", #selector(AppDelegate.menuInsertDate), target, "d")
-        add(to: file, "Export Day as PDF…", #selector(AppDelegate.menuExportDay), target, "e")
+        // ⌘⇧E, not ⌘E: ⌘E is Format → Code, as in Jot, and with both on one
+        // key the File menu won and inline code never fired.
+        let export = add(to: file, "Export Day as PDF…", #selector(AppDelegate.menuExportDay), target, "e")
+        export.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())
         // Rebuilt each time it opens, from whatever is in _vault/ right then.
         let restoreItem = NSMenuItem(title: "Restore from Vault", action: nil, keyEquivalent: "")
@@ -89,7 +98,7 @@ enum MainMenu {
         windowItem.submenu = window
         menu.addItem(windowItem)
 
-        NSApp.mainMenu = menu
+        return menu
     }
 
     @discardableResult
