@@ -93,13 +93,15 @@ sitting at column 0 in older notes are repaired on the way to the renderer
 
 ## Writing
 
-The editor is Jot's, verbatim: `Editor.swift`, `Attributed.swift`,
-`Highlighter.swift`, `Math.swift`, `Theme.swift` and `MarkdownPreview.swift`
-in `Sources/Lanes/Shared/` are **symlinks into `~/Developer/Jot`**, so every
-fix to Jot's editor is a fix here. Same markers vanishing as you type, same
-shortcuts, same maths, same render toggle (the eye/pencil button on each
-column, which "compiles" the markdown with marked + KaTeX). The build copies
-Jot's `Resources/web` for that.
+The editor started as Jot's: `Editor.swift`, `Attributed.swift`,
+`Highlighter.swift`, `Math.swift`, `Sticky.swift`, `Theme.swift` and
+`MarkdownPreview.swift` in `Sources/Lanes/Shared/`, and the KaTeX + marked
+bundle in `Resources/web`, are **Lanes' own copies**, taken from Jot 1.3.0.
+Lanes builds with nothing else checked out, and a change to Jot does not
+change Lanes. A fix to Jot's editor that Lanes should have is ported by hand.
+Same markers vanishing as you type, same shortcuts, same maths, same render
+toggle (the eye/pencil button on each column, which "compiles" the markdown
+with marked + KaTeX).
 
     ⌘N              new lane (a column appended at the right, scrolled into view)
     ⌘B / ⌘I         bold, italic

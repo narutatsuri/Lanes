@@ -19,9 +19,9 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp ".build/release/$EXEC" "$BUNDLE/Contents/MacOS/$EXEC"
 iconutil -c icns build/AppIcon.iconset -o "$BUNDLE/Contents/Resources/AppIcon.icns"
-# KaTeX + marked, Jot's copy: the editor and the rendered view are Jot's, and
-# they look for these under Resources/web.
-cp -R ../Jot/Resources/web "$BUNDLE/Contents/Resources/web"
+# KaTeX + marked: the editor and the rendered view (Lanes' copies of Jot's) look
+# for these under Resources/web.
+cp -R Resources/web "$BUNDLE/Contents/Resources/web"
 
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

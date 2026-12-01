@@ -396,7 +396,7 @@ enum SelfTest {
         // --- the editor is Jot's
         check("Jot's markdown parser is compiled in",
               !Highlighter.styles(in: "**bold**, ==mark== and $x_i$").isEmpty,
-              "the shared files are symlinks into ~/Developer/Jot")
+              "Sources/Lanes/Shared holds Lanes' own copies of Jot's editor")
 
         try? fm.removeItem(atPath: temp)
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
