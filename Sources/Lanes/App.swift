@@ -15,6 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             forName: Theme.changed, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { self.applyTheme() }
         }
+        // Coming back to Lanes after editing a file elsewhere shows the edit.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { LaneStore.shared.refreshFromDisk() }
+        }
         showWindow()
         // LANES_EXPORT_DAY=<MM/DD/YYYY|YYYY-MM-DD|today> LANES_EXPORT_OUT=<path.pdf>
         // exports and exits — the headless path the harness drives.

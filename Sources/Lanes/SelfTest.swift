@@ -74,6 +74,43 @@ enum SelfTest {
         if let p = paddedLane { store.delete(p.id) }
         try? fm.removeItem(atPath: file("Padded"))
 
+        // --- closing or quitting must not undo an edit made elsewhere
+        //
+        // flushAll() rewrote every lane, area and thread from memory on close
+        // and quit, reverting whatever vim had written meanwhile.
+        let outsider = store.add(title: "Outsider")
+        store.update(outsider.id, text: "written in Lanes")
+        try? "rewritten in vim\n".write(toFile: file("Outsider"), atomically: true, encoding: .utf8)
+        store.flushAll()
+        check("closing the window leaves a file edited elsewhere alone",
+              (try? String(contentsOfFile: file("Outsider"), encoding: .utf8)) == "rewritten in vim\n",
+              "got \((try? String(contentsOfFile: file("Outsider"), encoding: .utf8)).debugDescription)")
+        var refreshed: [String] = []
+        let watcher = NotificationCenter.default.addObserver(
+            forName: LaneStore.textReplaced, object: nil, queue: nil) { n in
+            if let k = n.object as? String { refreshed.append(k) }
+        }
+        store.refreshFromDisk()
+        check("coming back to Lanes picks the outside edit up, and tells the editor",
+              store.lane(outsider.id)?.text == "rewritten in vim" && refreshed.contains(outsider.id))
+        // Typing in Lanes over a file changed meanwhile: the file keeps its
+        // version and Lanes' text goes to a conflict copy beside it.
+        try? "vim again\n".write(toFile: file("Outsider"), atomically: true, encoding: .utf8)
+        store.update(outsider.id, text: "typed in Lanes")
+        let conflictCopies = ((try? fm.contentsOfDirectory(atPath: LaneStore.root.path)) ?? [])
+            .filter { $0.hasPrefix("Outsider (conflict") }
+        check("a write never clobbers a file changed on disk",
+              (try? String(contentsOfFile: file("Outsider"), encoding: .utf8)) == "vim again\n"
+              && store.lane(outsider.id)?.text == "vim again")
+        check("Lanes' text is kept in a conflict copy",
+              conflictCopies.count == 1 && conflictCopies.first.flatMap {
+                  try? String(contentsOfFile: LaneStore.root.appendingPathComponent($0).path, encoding: .utf8)
+              } == "typed in Lanes\n", "found \(conflictCopies)")
+        NotificationCenter.default.removeObserver(watcher)
+        store.delete(outsider.id)
+        for name in conflictCopies { try? fm.removeItem(at: LaneStore.root.appendingPathComponent(name)) }
+        store.reload()
+
         // --- never overwrite what could not be read
         let opaque = LaneStore.root.appendingPathComponent("Binary.md")
         try? Data([0xFF, 0xFE, 0x00, 0xC3, 0x28]).write(to: opaque)

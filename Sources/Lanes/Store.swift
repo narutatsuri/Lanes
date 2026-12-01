@@ -187,8 +187,36 @@ final class LaneStore {
     /// used to trim every leading and trailing blank line, and saving wrote
     /// the trimmed text back — so a file changed without anyone editing it.
     private static func read(_ url: URL) -> String? {
-        (try? String(contentsOf: url, encoding: .utf8)).map(text(fromFile:))
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        known[key(url)] = raw
+        return text(fromFile: raw)
     }
+
+    /// What each file held when Lanes last read or wrote it, by path. A file
+    /// that no longer matches was changed by something else (vim, a sync
+    /// client) and is never overwritten blind.
+    private static var known: [String: String] = [:]
+    private static func key(_ url: URL) -> String { url.standardizedFileURL.path }
+
+    /// After a file or folder moves, what was known about it moves too.
+    private static func rekey(from: URL, to: URL) {
+        let old = key(from), new = key(to)
+        for (path, raw) in known where path == old || path.hasPrefix(old + "/") {
+            known[path] = nil
+            known[new + path.dropFirst(old.count)] = raw
+        }
+    }
+
+    /// Writes a fresh, empty file and remembers it.
+    private static func createEmpty(_ url: URL) throws {
+        try fileBody("").write(to: url, atomically: true, encoding: .utf8)
+        known[key(url)] = fileBody("")
+    }
+
+    /// Posted when a note's text was replaced from disk; the object is the
+    /// pane's key (lane id, `id:above`, `id:below` or thread id) and
+    /// `userInfo["text"]` the new text, so an open editor can show it.
+    static let textReplaced = Notification.Name("lanes.textReplaced")
 
     /// A file's contents as the editor's text: the final line ending dropped.
     static func text(fromFile raw: String) -> String {
@@ -265,50 +293,131 @@ final class LaneStore {
     func update(_ id: String, text: String) {
         guard let i = index(of: id), lanes[i].text != text else { return }
         lanes[i].text = text
-        if lanes[i].isSplit {
-            write(text, to: aboveURL(for: lanes[i]), snapshotKey: id + ":above",
-                  snapshotName: "\(lanes[i].title) — above")
-        } else {
-            write(text, to: url(for: lanes[i]), snapshotKey: id, snapshotName: lanes[i].title)
-        }
+        let key = lanes[i].isSplit ? id + ":above" : id
+        let theirs = lanes[i].isSplit
+            ? write(text, to: aboveURL(for: lanes[i]), snapshotKey: key,
+                    snapshotName: "\(lanes[i].title) — above")
+            : write(text, to: url(for: lanes[i]), snapshotKey: key, snapshotName: lanes[i].title)
+        if let theirs { lanes[i].text = theirs; replaced(key, theirs) }
     }
 
     func updateBelow(_ id: String, text: String) {
         guard let i = index(of: id), lanes[i].isSplit, lanes[i].belowText != text else { return }
         lanes[i].belowText = text
-        write(text, to: belowURL(for: lanes[i]), snapshotKey: id + ":below",
-              snapshotName: "\(lanes[i].title) — below")
+        if let theirs = write(text, to: belowURL(for: lanes[i]), snapshotKey: id + ":below",
+                              snapshotName: "\(lanes[i].title) — below") {
+            lanes[i].belowText = theirs
+            replaced(id + ":below", theirs)
+        }
     }
 
     func updateThread(_ laneID: String, _ threadID: String, text: String) {
         guard let (i, j) = indices(lane: laneID, thread: threadID),
               lanes[i].threads[j].text != text else { return }
         lanes[i].threads[j].text = text
-        write(text, to: url(for: lanes[i].threads[j], in: lanes[i]), snapshotKey: threadID,
-              snapshotName: "\(lanes[i].title) — \(lanes[i].threads[j].title)")
+        if let theirs = write(text, to: url(for: lanes[i].threads[j], in: lanes[i]), snapshotKey: threadID,
+                              snapshotName: "\(lanes[i].title) — \(lanes[i].threads[j].title)") {
+            lanes[i].threads[j].text = theirs
+            replaced(threadID, theirs)
+        }
     }
 
-    /// Kept for the close/quit hooks; with synchronous writes it is a belt
-    /// over braces.
+    /// The close/quit hooks. Writes only what has not reached its file —
+    /// with synchronous writes, normally nothing. This used to rewrite every
+    /// lane, area and thread from memory, so an edit made in another editor
+    /// while Lanes ran was reverted when the window closed or the app quit.
     func flush(_ id: String) {
         guard let lane = lane(id) else { return }
+        func flushOne(_ text: String, _ target: URL, _ key: String, _ name: String) {
+            guard Self.known[Self.key(target)] != Self.fileBody(text) else { return }
+            if let theirs = write(text, to: target, snapshotKey: key, snapshotName: name) {
+                adopt(key, theirs)
+            }
+        }
         if lane.isSplit {
-            write(lane.text, to: aboveURL(for: lane), snapshotKey: id + ":above",
-                  snapshotName: "\(lane.title) — above")
-            write(lane.belowText, to: belowURL(for: lane), snapshotKey: id + ":below",
-                  snapshotName: "\(lane.title) — below")
-            for t in lane.threads { write(t.text, to: url(for: t, in: lane), snapshotKey: t.id,
-                                          snapshotName: "\(lane.title) — \(t.title)") }
+            flushOne(lane.text, aboveURL(for: lane), id + ":above", "\(lane.title) — above")
+            flushOne(lane.belowText, belowURL(for: lane), id + ":below", "\(lane.title) — below")
+            for t in lane.threads {
+                flushOne(t.text, url(for: t, in: lane), t.id, "\(lane.title) — \(t.title)")
+            }
         } else {
-            write(lane.text, to: url(for: lane), snapshotKey: id, snapshotName: lane.title)
+            flushOne(lane.text, url(for: lane), id, lane.title)
         }
     }
     func flushAll() { for lane in lanes { flush(lane.id) } }
 
-    private func write(_ text: String, to target: URL, snapshotKey: String, snapshotName: String) {
-        snapshotIfDue(previousAt: target, replacing: text, key: snapshotKey, name: snapshotName)
-        try? Self.fileBody(text).write(to: target, atomically: true, encoding: .utf8)
+    /// Picks up edits made outside Lanes (on activation): every file whose
+    /// contents changed since Lanes last read or wrote it, and whose text has
+    /// no unwritten change here, is read back in and its editor refreshed.
+    func refreshFromDisk() {
+        func check(_ text: String, _ target: URL, _ key: String) {
+            guard let base = Self.known[Self.key(target)], base == Self.fileBody(text),
+                  let raw = try? String(contentsOf: target, encoding: .utf8), raw != base else { return }
+            Self.known[Self.key(target)] = raw
+            adopt(key, Self.text(fromFile: raw))
+        }
+        for lane in lanes {
+            if lane.isSplit {
+                check(lane.text, aboveURL(for: lane), lane.id + ":above")
+                check(lane.belowText, belowURL(for: lane), lane.id + ":below")
+                for t in lane.threads { check(t.text, url(for: t, in: lane), t.id) }
+            } else {
+                check(lane.text, url(for: lane), lane.id)
+            }
+        }
     }
+
+    /// Puts text read from disk into the pane with this key, and tells its
+    /// editor.
+    private func adopt(_ key: String, _ text: String) {
+        for i in lanes.indices {
+            if key == lanes[i].id || key == lanes[i].id + ":above" { lanes[i].text = text }
+            else if key == lanes[i].id + ":below" { lanes[i].belowText = text }
+            else if let j = lanes[i].threads.firstIndex(where: { $0.id == key }) {
+                lanes[i].threads[j].text = text
+            } else { continue }
+            replaced(key, text)
+            return
+        }
+    }
+
+    private func replaced(_ key: String, _ text: String) {
+        NotificationCenter.default.post(name: Self.textReplaced, object: key, userInfo: ["text": text])
+    }
+
+    /// Writes `text` to `target` — unless the file changed since Lanes last
+    /// read or wrote it. Then the file keeps its version, Lanes' text goes to
+    /// a conflict copy beside it (a new lane or thread, so neither edit is
+    /// lost), and the file's text is returned for the caller to adopt.
+    @discardableResult
+    private func write(_ text: String, to target: URL, snapshotKey: String, snapshotName: String) -> String? {
+        let key = Self.key(target)
+        if let base = Self.known[key],
+           let onDisk = try? String(contentsOf: target, encoding: .utf8), onDisk != base {
+            let stamp = Self.conflictStamp.string(from: Date())
+            let copy = target.deletingLastPathComponent().appendingPathComponent(
+                Self.uniqueName(Self.sanitise("\(snapshotName) (conflict \(stamp))"), ext: ".md",
+                                in: target.deletingLastPathComponent()))
+            try? Self.fileBody(text).write(to: copy, atomically: true, encoding: .utf8)
+            Self.known[key] = onDisk
+            // The copy shows up as a lane or thread once the folder is re-read.
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.reload(); self?.post() }
+            }
+            return Self.text(fromFile: onDisk)
+        }
+        snapshotIfDue(previousAt: target, replacing: text, key: snapshotKey, name: snapshotName)
+        let body = Self.fileBody(text)
+        try? body.write(to: target, atomically: true, encoding: .utf8)
+        Self.known[key] = body
+        return nil
+    }
+
+    private static let conflictStamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return f
+    }()
 
     /// Copies what is on disk into `.history/<name>-<timestamp>.md` before it
     /// is overwritten, at most once per interval per file, and never for an
@@ -332,7 +441,7 @@ final class LaneStore {
     func add(title requested: String = "Untitled") -> Lane {
         let lane = Lane(id: UUID().uuidString,
                         title: uniqueTitle(Self.sanitise(requested), excluding: nil))
-        try? "\n".write(to: url(for: lane), atomically: true, encoding: .utf8)
+        try? Self.createEmpty(url(for: lane))
         lanes.append(lane)
         writeIndex()
         post(lane.id)
@@ -385,8 +494,9 @@ final class LaneStore {
         let to = url(for: renamed)
         if FileManager.default.fileExists(atPath: from.path) {
             do { try FileManager.default.moveItem(at: from, to: to) } catch { return nil }
+            Self.rekey(from: from, to: to)
         } else if !lanes[i].isSplit {
-            try? "\n".write(to: to, atomically: true, encoding: .utf8)
+            try? Self.createEmpty(to)
         }
         lanes[i].title = title
         writeIndex()
@@ -435,15 +545,16 @@ final class LaneStore {
                 try fm.createDirectory(at: folder, withIntermediateDirectories: false)
                 if fm.fileExists(atPath: single.path) {
                     try fm.moveItem(at: single, to: above)
+                    Self.rekey(from: single, to: above)
                 } else {
-                    try "\n".write(to: above, atomically: true, encoding: .utf8)
+                    try Self.createEmpty(above)
                 }
             } catch { return nil }
             lanes[i].isSplit = true
         }
         let thread = Thread(id: UUID().uuidString,
                             title: uniqueThreadTitle(Self.sanitise(requested), in: i, excluding: nil))
-        try? "\n".write(to: url(for: thread, in: lanes[i]), atomically: true, encoding: .utf8)
+        try? Self.createEmpty(url(for: thread, in: lanes[i]))
         lanes[i].threads.append(thread)
         writeIndex()
         post(laneID)
@@ -485,8 +596,9 @@ final class LaneStore {
         let to = url(for: renamed, in: lanes[i])
         if FileManager.default.fileExists(atPath: from.path) {
             do { try FileManager.default.moveItem(at: from, to: to) } catch { return nil }
+            Self.rekey(from: from, to: to)
         } else {
-            try? "\n".write(to: to, atomically: true, encoding: .utf8)
+            try? Self.createEmpty(to)
         }
         lanes[i].threads[j].title = title
         writeIndex()
@@ -538,6 +650,7 @@ final class LaneStore {
         let to = url(for: single)
         do {
             try Self.fileBody(merged).write(to: to, atomically: true, encoding: .utf8)
+            Self.known[Self.key(to)] = Self.fileBody(merged)
             try? fm.removeItem(at: folder.appendingPathComponent(Self.aboveFile))
             try? fm.removeItem(at: folder.appendingPathComponent(Self.belowFile))
             let leftovers = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []

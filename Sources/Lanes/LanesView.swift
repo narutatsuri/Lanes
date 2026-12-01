@@ -395,6 +395,10 @@ struct NotePane: View {
         }
         .background(Color(nsColor: paperNS))
         .onChange(of: text) { _, new in onText(new) }
+        // The file changed outside Lanes and the store took its version.
+        .onReceive(NotificationCenter.default.publisher(for: LaneStore.textReplaced)) { note in
+            if note.object as? String == id, let new = note.userInfo?["text"] as? String { text = new }
+        }
     }
 }
 
@@ -473,6 +477,10 @@ struct NoteColumn<Extra: View>: View {
         .frame(maxHeight: .infinity)
         .background(Color(nsColor: paperNS))
         .onChange(of: text) { _, new in onText(new) }
+        // The file changed outside Lanes and the store took its version.
+        .onReceive(NotificationCenter.default.publisher(for: LaneStore.textReplaced)) { note in
+            if note.object as? String == id, let new = note.userInfo?["text"] as? String { text = new }
+        }
         // The store may have sanitised or de-duplicated the name.
         .onChange(of: modelTitle) { _, new in title = new }
         .alert("Delete \"\(title)\"?", isPresented: $confirmingDelete) {
