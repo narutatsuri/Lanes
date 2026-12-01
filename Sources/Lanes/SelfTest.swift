@@ -503,6 +503,54 @@ enum SelfTest {
               store.lane(tall.id)?.aboveHeight == 320 && store.lane(tall.id)?.belowHeight == 36,
               "got \(store.lane(tall.id).map { "\($0.aboveHeight)/\($0.belowHeight)" } ?? "nil")")
 
+        // --- markdown nobody touched is written back exactly as it was
+        //
+        // The shared editor regenerated markdown from styling, which is not
+        // one-to-one: `~b~` came back `~~b~~`, `[**a**](u)` as `**[a](u)**`,
+        // `#  Two` as `# Two`, and `#\tcomment` in a fence became a heading.
+        // The first keystroke in a column re-saved its whole file that way.
+        func roundTrip(_ text: String) -> String {
+            Attributed.markdown(from: Attributed.make(from: text, ink: .black, paper: .white))
+        }
+        func visibleWS(_ s: String) -> String {
+            s.replacingOccurrences(of: "\n", with: "⏎").replacingOccurrences(of: "\t", with: "→")
+        }
+        for sample in ["a ~b~ c", "[**a**](u)", "#  Two spaces", "##\tTabbed heading",
+                       "```sh\n#\tcomment\n- not a list\n> nor a quote\n```",
+                       "#### 09/30/2026\n\n* did ~this~ and **that** ![p](../_assets/p.png)"] {
+            check("untouched markdown round-trips byte-identically: \(visibleWS(sample))",
+                  roundTrip(sample) == sample, "got \(visibleWS(roundTrip(sample)))")
+        }
+        check("a fenced code block is not parsed as markdown",
+              !Highlighter.styles(in: "```\n#\tcomment\n- x\n```").contains {
+                  if case .heading = $0.kind { return true }
+                  return $0.kind == .listBullet || $0.kind == .marker
+              })
+        do {
+            let parent = MarkdownEditor(text: .constant(""), paper: .white,
+                                        handle: nil as EditorHandle?, ink: .black)
+            let coord = MarkdownEditor.Coordinator(parent)
+            let storage = NSTextStorage()
+            let layout = NSLayoutManager()
+            storage.addLayoutManager(layout)
+            let container = NSTextContainer(size: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
+            layout.addTextContainer(container)
+            let view = JotTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300),
+                                   textContainer: container)
+            view.isRichText = true
+            view.delegate = coord
+            coord.view = view
+            let source = "a ~b~ c\n#  Two spaces\n[**a**](u)\n```sh\n#\tcomment\n```"
+            storage.setAttributedString(Attributed.make(from: source, ink: .black, paper: .white))
+            view.setSelectedRange(NSRange(location: ("a b c" as NSString).length, length: 0))
+            view.typingAttributes = Attributed.attributes(style: [], ink: .black)
+            view.insertText("!", replacementRange: view.selectedRange())
+            let saved = Attributed.markdown(from: view.attributedString())
+            check("the first keystroke changes only what was typed",
+                  saved == "a ~b~ c!\n#  Two spaces\n[**a**](u)\n```sh\n#\tcomment\n```",
+                  "file would hold \(visibleWS(saved))")
+        }
+
         // --- every shortcut does one thing
         //
         // ⌘E was both File → Export Day as PDF and Format → Code; the File
